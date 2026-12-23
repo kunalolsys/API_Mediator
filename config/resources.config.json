@@ -2,89 +2,189 @@
   "users": {
     "collection": "users",
     "table": "users",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "username", "email", "role", "status", "employeeCode", "mobile", "locationId", "isDeleted"],
-    "allowedSort": ["createdAt", "username", "email", "role", "status"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "email",
+      "role",
+      "isActive",
+      "locationId",
+      "name",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "name",
+      "email",
+      "role"
+    ]
   },
   "locations": {
     "collection": "locations",
     "table": "locations",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "name", "code", "gstin", "cinNo", "parentId", "isActive"],
-    "allowedSort": ["sortOrder", "name", "createdAt"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "code",
+      "name",
+      "isActive",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "name",
+      "code"
+    ]
   },
   "terms": {
     "collection": "terms",
     "table": "terms",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "kind", "name", "locationId", "isActive"],
-    "allowedSort": ["name", "createdAt"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "name",
+      "isActive",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "name"
+    ]
   },
   "expense-heads": {
     "collection": "expenseheads",
     "table": "expense_heads",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "name", "code", "isActive"],
-    "allowedSort": ["name", "createdAt"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "name",
+      "category",
+      "isActive",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "name"
+    ]
   },
   "table-prefs": {
     "collection": "tablepreferences",
     "table": "table_preferences",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "userId", "tableKey"],
-    "allowedSort": ["tableKey", "createdAt"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "userId",
+      "tableKey",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "tableKey"
+    ]
   },
   "manual-bills": {
     "collection": "manualbills",
     "table": "manual_bills",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "orderId", "locationId", "paymentMode", "cashierId", "status", "issueByHO", "ginesysInvoiceNo", "customer.phone"],
-    "allowedSort": ["createdAt", "orderId", "netAmount", "status"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "billNo",
+      "locationId",
+      "status",
+      "customerName",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "billNo",
+      "status"
+    ]
   },
   "tailoring": {
     "collection": "tailoringorders",
     "table": "tailoring_orders",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "tailoringNo", "locationId", "tailorName", "stage", "type", "manualBillNo", "customer.phone"],
-    "allowedSort": ["createdAt", "tailoringNo", "stage", "balanceAmount"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "orderNo",
+      "locationId",
+      "status",
+      "customerName",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "orderNo",
+      "status"
+    ]
   },
   "alterations": {
     "collection": "alterationorders",
     "table": "alteration_orders",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "alteringNo", "locationId", "invoiceNo", "tailorName", "stage", "customer.phone"],
-    "allowedSort": ["createdAt", "alteringNo", "stage", "balanceAmount"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "orderNo",
+      "locationId",
+      "status",
+      "customerName",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "orderNo",
+      "status"
+    ]
   },
   "gate-passes": {
     "collection": "gatepasses",
     "table": "gate_passes",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "gatePassNo", "locationId", "sendTo", "status"],
-    "allowedSort": ["createdAt", "gatePassNo", "deliveryDate"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "passNo",
+      "locationId",
+      "status",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "passNo",
+      "status"
+    ]
   },
   "returns": {
     "collection": "returnarticles",
     "table": "return_articles",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "locationId", "barcode", "returnDate"],
-    "allowedSort": ["createdAt", "returnDate", "barcode"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "returnNo",
+      "locationId",
+      "status",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "returnNo",
+      "status"
+    ]
   },
   "compare-bills": {
     "collection": "reconciliationrows",
     "table": "reconciliation_rows",
-    "primaryKey": "_id",
-    "sqlPrimaryKey": "id",
-    "allowedFilters": ["_id", "id", "invoiceNo", "orderId", "ginesysNumber", "phone", "location", "source"],
-    "allowedSort": ["createdAt", "invoiceNo", "price"]
+    "allowedFilters": [
+      "_id",
+      "id",
+      "billNo",
+      "status",
+      "locationId",
+      "createdAt"
+    ],
+    "allowedSort": [
+      "createdAt",
+      "billNo",
+      "status"
+    ]
   }
 }

@@ -1,6 +1,6 @@
 export class UniversalMediatorClient {
-  constructor(baseUrl = "http://localhost:4000", apiKey = "", timeoutMs = 8000) {
-    this.baseUrl = String(baseUrl).replace(/\/$/, "");
+  constructor({ baseUrl, apiKey = "", timeoutMs = 8000 }) {
+    this.baseUrl = String(baseUrl || "http://localhost:4000").replace(/\/$/, "");
     this.apiKey = apiKey;
     this.timeoutMs = timeoutMs;
   }
@@ -33,9 +33,5 @@ export class UniversalMediatorClient {
 
   execute(payload) {
     return this._post("/execute", payload);
-  }
-
-  convertBatch(items) {
-    return this._post("/mediate/batch", { items });
   }
 }

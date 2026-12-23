@@ -10,6 +10,7 @@ export function getHealth(req, res) {
     requestId: req.requestId,
     service: "universal-api-query-mediator",
     version: "4.0.0",
+    mode: "stateless-dynamic-db",
     defaultTarget: mediatorEnv.defaultTarget,
     strictEnvTarget: mediatorEnv.strictEnvTarget,
   });
@@ -66,16 +67,19 @@ export function postMediateBatch(req, res) {
 
 export async function postExecute(req, res, next) {
   try {
-    const plan = verifyAndConvertQuery(req.body || {});
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const plan = verifyAndConvertQuery(body);
     if (!plan.ok) {
       return res.status(plan.status || 400).json({ ...plan, requestId: req.requestId });
     }
 
+    const dbConfig = body.dbConfig && typeof body.dbConfig === "object" ? body.dbConfig : {};
+
     let execResult;
     if (plan.target === "mysql" || plan.target === "sql") {
-      execResult = await executeMysql(plan);
+      execResult = await executeMysql(plan, dbConfig);
     } else if (plan.target === "mongodb") {
-      execResult = await executeMongo(plan);
+      execResult = await executeMongo(plan, dbConfig);
     } else {
       return res.status(400).json({
         ok: false,
@@ -89,11 +93,19 @@ export async function postExecute(req, res, next) {
       ok: true,
       requestId: req.requestId,
       target: plan.target,
-      resource: req.body?.resource,
+      resource: body.resource,
       action: plan.action,
       ...execResult,
     });
   } catch (err) {
+    if (err?.status) {
+      return res.status(err.status).json({
+        ok: false,
+        requestId: req.requestId,
+        code: err.code || "EXECUTION_ERROR",
+        error: err.message,
+      });
+    }
     next(err);
   }
 }

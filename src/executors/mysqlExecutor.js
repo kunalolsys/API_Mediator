@@ -1,22 +1,55 @@
 import mysql from "mysql2/promise";
 import { mediatorEnv } from "../../config/env.js";
 
-let pool = null;
+const poolMap = new Map();
 
-function getPool() {
-  if (!pool) {
-    pool = mysql.createPool({
-      ...mediatorEnv.mysql,
+function getPool(dbConfig = {}) {
+  const safeCfg = dbConfig && typeof dbConfig === "object" ? dbConfig : {};
+  const fallback = mediatorEnv?.mysql || {};
+
+  const host = String(safeCfg.host || fallback.host || "").trim();
+  const port = Number(safeCfg.port || fallback.port || 3306);
+  const user = String(safeCfg.user || fallback.user || "root").trim();
+  const password = safeCfg.password ?? fallback.password ?? "";
+  const database = String(safeCfg.database || fallback.database || "").trim();
+
+  if (!host || !database) {
+    const err = new Error("Missing dbConfig.host or dbConfig.database in request payload");
+    err.status = 400;
+    err.code = "MISSING_DB_CONFIG";
+    throw err;
+  }
+
+  const poolKey = `${host}:${port}:${user}:${database}`;
+  if (!poolMap.has(poolKey)) {
+    const pool = mysql.createPool({
+      host,
+      port,
+      user,
+      password,
+      database,
       waitForConnections: true,
       connectionLimit: 10,
+      queueLimit: 0,
+      connectTimeout: 5000,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 10000,
     });
+    poolMap.set(poolKey, pool);
   }
-  return pool;
+  return poolMap.get(poolKey);
 }
 
-export async function executeMysql(op) {
-  const db = getPool();
-  const [result] = await db.execute(op.sql, op.params);
+export async function executeMysql(op, dbConfig = {}) {
+  if (!op?.sql) {
+    const err = new Error("Missing SQL query in execution plan");
+    err.status = 400;
+    throw err;
+  }
+
+  const db = getPool(dbConfig);
+  const params = Array.isArray(op.params) ? op.params : [];
+  const [result] = await db.execute(op.sql, params);
 
   if (op.action === "count") {
     return { total: Number(result?.[0]?.total || 0), data: result };
@@ -33,7 +66,23 @@ export async function executeMysql(op) {
     return { data: rows };
   }
   if (op.action === "create") {
-    return { data: { insertedId: result.insertId, affectedRows: result.affectedRows } };
+    return {
+      data: {
+        insertedId: result?.insertId ?? null,
+        affectedRows: Number(result?.affectedRows || 0),
+      },
+    };
   }
-  return { data: { affectedRows: result.affectedRows } };
+  return {
+    data: {
+      affectedRows: Number(result?.affectedRows || 0),
+    },
+  };
+}
+
+export async function closeAllMysqlPools() {
+  for (const pool of poolMap.values()) {
+    await pool.end().catch(() => {});
+  }
+  poolMap.clear();
 }

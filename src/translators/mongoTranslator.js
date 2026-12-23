@@ -1,75 +1,50 @@
-import { escapeRegex } from "../core/parser.js";
-
-const WRITE_ACTIONS = new Set(["create", "update", "delete", "insertMany"]);
-
-function sanitizeOrArray(arr) {
-  if (!Array.isArray(arr)) return null;
-  const clean = [];
-  for (const item of arr.slice(0, 20)) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const entry = {};
-    for (const [k, v] of Object.entries(item)) {
-      if (k.startsWith("$") || k.includes("__proto__")) continue;
-      entry[k] = v;
-    }
-    if (Object.keys(entry).length) clean.push(entry);
-  }
-  return clean.length ? clean : null;
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export function toMongoOperation(parsed, cfg) {
-  const allowed = new Set(cfg.allowedFilters || []);
-  const safeFilters = parsed.filters.filter(
-    (f) => ["locationId", "userId", "$or", "isDeleted"].includes(f.field) || allowed.has(f.field)
-  );
-
+export function translateToMongo(parsed, resCfg) {
   const filter = {};
-  if (parsed.id !== undefined && ["get", "update", "delete"].includes(parsed.action)) {
+
+  for (const f of parsed.filters) {
+    const { field, op, value } = f;
+    if (op === "eq") filter[field] = value;
+    else if (op === "ne") filter[field] = { $ne: value };
+    else if (op === "gt") filter[field] = { ...(filter[field] || {}), $gt: value };
+    else if (op === "gte") filter[field] = { ...(filter[field] || {}), $gte: value };
+    else if (op === "lt") filter[field] = { ...(filter[field] || {}), $lt: value };
+    else if (op === "lte") filter[field] = { ...(filter[field] || {}), $lte: value };
+    else if (op === "in") filter[field] = { $in: Array.isArray(value) ? value : [value] };
+    else if (op === "nin") filter[field] = { $nin: Array.isArray(value) ? value : [value] };
+    else if (op === "contains" && typeof value === "string") {
+      filter[field] = { $regex: escapeRegex(value), $options: "i" };
+    }
+  }
+
+  if (parsed.id && filter._id === undefined) {
     filter._id = parsed.id;
   }
 
-  for (const f of safeFilters) {
-    if (f.field === "$or") {
-      const cleanOr = sanitizeOrArray(f.value);
-      if (cleanOr) filter.$or = cleanOr;
-      continue;
+  if (parsed.search && Array.isArray(resCfg.allowedFilters)) {
+    const regex = { $regex: escapeRegex(parsed.search), $options: "i" };
+    const orClauses = resCfg.allowedFilters
+      .filter((k) => k !== "_id" && k !== "id" && k !== "createdAt")
+      .map((k) => ({ [k]: regex }));
+    if (orClauses.length) {
+      filter.$or = orClauses;
     }
-    const field = f.field === "id" ? "_id" : f.field;
-    if (f.op === "eq") filter[field] = f.value;
-    else if (f.op === "ne") filter[field] = { $ne: f.value };
-    else if (f.op === "gt") filter[field] = { $gt: f.value };
-    else if (f.op === "gte") filter[field] = { $gte: f.value };
-    else if (f.op === "lt") filter[field] = { $lt: f.value };
-    else if (f.op === "lte") filter[field] = { $lte: f.value };
-    else if (f.op === "in" && Array.isArray(f.value)) filter[field] = { $in: f.value };
-    else if (f.op === "contains") filter[field] = { $regex: escapeRegex(f.value), $options: "i" };
   }
-
-  if (!WRITE_ACTIONS.has(parsed.action) && parsed.search) {
-    const rx = new RegExp(escapeRegex(parsed.search), "i");
-    const fields = (cfg.allowedFilters || []).filter(
-      (k) => !["_id", "id", "locationId", "userId", "issueByHO", "isActive", "isDeleted"].includes(k)
-    );
-    if (fields.length) filter.$or = fields.map((field) => ({ [field]: rx }));
-  }
-
-  const allowedSort = new Set(cfg.allowedSort || ["createdAt"]);
-  const sort = {};
-  for (const s of parsed.sort) {
-    if (allowedSort.has(s.field)) sort[s.field] = s.dir === "asc" ? 1 : -1;
-  }
-  if (!Object.keys(sort).length) sort.createdAt = -1;
 
   return {
+    ok: true,
     target: "mongodb",
-    collection: cfg.collection,
+    collection: resCfg.collection,
     action: parsed.action,
     filter,
-    sort,
+    doc: parsed.doc,
+    docs: parsed.docs,
+    sort: { [parsed.sortField]: parsed.sortDir === "asc" ? 1 : -1 },
     skip: parsed.skip,
     limit: parsed.limit,
     page: parsed.page,
-    doc: parsed.doc,
-    docs: parsed.docs,
   };
 }

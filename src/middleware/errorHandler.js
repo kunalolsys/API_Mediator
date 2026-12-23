@@ -1,9 +1,16 @@
 export function errorHandler(err, req, res, _next) {
-  const status = err.status || (err.type === "entity.parse.failed" ? 400 : 500);
+  const status = Number(err?.status || 500);
+  const code = err?.code || "INTERNAL_ERROR";
+  const message = err?.message || "Unexpected mediator error";
+
+  if (status >= 500) {
+    console.error(`[Mediator Error][${req.requestId}]`, err);
+  }
+
   res.status(status).json({
     ok: false,
     requestId: req.requestId,
-    code: err.code || (status === 400 ? "BAD_JSON" : "INTERNAL_ERROR"),
-    error: err.message || "Internal server error",
+    code,
+    error: message,
   });
 }

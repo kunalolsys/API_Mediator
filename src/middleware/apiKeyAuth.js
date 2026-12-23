@@ -1,13 +1,16 @@
-import crypto from "node:crypto";
 import { mediatorEnv } from "../../config/env.js";
 
 export function apiKeyAuth(req, res, next) {
   if (!mediatorEnv.apiKey) return next();
-  const provided = String(req.headers["x-api-key"] || "");
-  const a = Buffer.from(provided);
-  const b = Buffer.from(mediatorEnv.apiKey);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ ok: false, code: "UNAUTHORIZED", error: "Invalid mediator API key." });
+
+  const provided = req.headers["x-api-key"];
+  if (!provided || provided !== mediatorEnv.apiKey) {
+    return res.status(401).json({
+      ok: false,
+      requestId: req.requestId,
+      code: "UNAUTHORIZED",
+      error: "Invalid or missing x-api-key header.",
+    });
   }
   next();
 }

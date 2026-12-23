@@ -3,18 +3,18 @@ USE himaira_erp;
 
 CREATE TABLE IF NOT EXISTS users (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  username VARCHAR(100) NOT NULL UNIQUE,
-  email VARCHAR(150) NOT NULL UNIQUE,
-  role VARCHAR(50) DEFAULT 'user',
-  status VARCHAR(30) DEFAULT 'Active',
-  employeeCode VARCHAR(50) DEFAULT '',
-  mobile VARCHAR(20) DEFAULT '',
-  locationId VARCHAR(64) DEFAULT '',
-  isDeleted TINYINT(1) DEFAULT 0,
-  createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(160) NOT NULL UNIQUE,
+  role VARCHAR(60) DEFAULT 'user',
+  locationId VARCHAR(64) NULL,
+  isActive TINYINT(1) DEFAULT 1,
+  createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
-INSERT IGNORE INTO users (username, email, role, status, isDeleted) VALUES
-  ('root', 'root@himaira.com', 'superadmin', 'Active', 0),
-  ('aman', 'aman@himaira.com', 'admin', 'Active', 0),
-  ('farooq', 'farooq@himaira.com', 'tailor', 'Active', 0);
+CREATE TABLE IF NOT EXISTS locations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(40) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL,
+  isActive TINYINT(1) DEFAULT 1,
+  createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+);
