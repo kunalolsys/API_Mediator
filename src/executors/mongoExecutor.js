@@ -1,139 +1,157 @@
-import { MongoClient, ObjectId } from "mongodb";
-import { mediatorEnv } from "../../config/env.js";
+import { MongoClient } from "mongodb";
+import { mediatorEnv } from "../config/env.js";
+import { escapeRegex, sanitizeIdentifier } from "../utils/sanitize.js";
 
-const clientPool = new Map();
+const clientMap = new Map();
+const dbExistsCache = new Map();
 
-async function getDb(dbConfig = {}) {
-  const safeCfg = dbConfig && typeof dbConfig === "object" ? dbConfig : {};
-  const uri = String(safeCfg.uri || mediatorEnv.mongoUri || "").trim();
-  const dbName = String(safeCfg.dbName || mediatorEnv.mongoDbName || "").trim();
+export async function getMongoDb(dbConfig = {}) {
+  const uri = String(dbConfig.uri || "mongodb://127.0.0.1:27017").trim();
+  const dbName = String(dbConfig.dbName || "").trim();
 
-  if (!uri) {
-    const err = new Error("Missing dbConfig.uri in request payload");
-    err.status = 400;
-    err.code = "MISSING_DB_CONFIG";
-    throw err;
-  }
-
-  // 1. Refuse to fall back to default 'test' DB
   if (!dbName) {
-    const err = new Error(
-      "Missing dbConfig.dbName — refusing to fall back to default 'test' database",
-    );
+    const err = new Error("MongoDB dbName is required in dbConfig.dbName (auto-DB creation disabled).");
     err.status = 400;
-    err.code = "MISSING_DB_NAME";
+    err.code = "DB_NAME_REQUIRED";
     throw err;
   }
 
-  let client = clientPool.get(uri);
-  if (!client) {
-    client = new MongoClient(uri, {
-      maxPoolSize: 20,
-      serverSelectionTimeoutMS: 5000,
-      connectTimeoutMS: 5000,
-    });
+  if (!clientMap.has(uri)) {
+    const client = new MongoClient(uri, { maxPoolSize: 10 });
     await client.connect();
-    clientPool.set(uri, client);
+    clientMap.set(uri, client);
   }
+  const client = clientMap.get(uri);
 
-  // 2. Block auto-creation: verify DB already exists on MongoDB server
-  const { databases } = await client.db().admin().listDatabases();
-  const exists = databases.some((d) => d.name === dbName);
-
-  if (!exists) {
-    const err = new Error(
-      `Database '${dbName}' does not exist in MongoDB. Auto-creation is disabled.`,
-    );
-    err.status = 404;
-    err.code = "DB_NOT_FOUND";
-    throw err;
+  // Strict DB existence check (cached with TTL)
+  const cacheKey = `${uri}::${dbName}`;
+  const cached = dbExistsCache.get(cacheKey);
+  if (!cached || Date.now() - cached.ts > mediatorEnv.dbCheckCacheTtlMs) {
+    const admin = client.db("admin").admin();
+    const { databases } = await admin.listDatabases({ nameOnly: true });
+    const exists = databases.some((d) => d.name === dbName);
+    if (!exists) {
+      const err = new Error(`MongoDB database '${dbName}' does not exist. Create it manually first (autoDbCreation=false).`);
+      err.status = 404;
+      err.code = "DB_NOT_FOUND";
+      throw err;
+    }
+    dbExistsCache.set(cacheKey, { ts: Date.now() });
   }
 
   return client.db(dbName);
 }
 
-function maybeObjectId(v) {
-  return typeof v === "string" && /^[a-f\d]{24}$/i.test(v)
-    ? new ObjectId(v)
-    : v;
-}
-
-function normalizeFilter(rawFilter = {}) {
-  const filter = {
-    ...(rawFilter && typeof rawFilter === "object" ? rawFilter : {}),
-  };
-  if (typeof filter._id === "string") {
-    filter._id = maybeObjectId(filter._id);
-  } else if (filter._id && typeof filter._id === "object") {
-    if (Array.isArray(filter._id.$in)) {
-      filter._id.$in = filter._id.$in.map(maybeObjectId);
-    }
-    if (Array.isArray(filter._id.$nin)) {
-      filter._id.$nin = filter._id.$nin.map(maybeObjectId);
-    }
-  }
-  return filter;
-}
-
-export async function executeMongo(op, dbConfig = {}) {
-  if (!op?.collection) {
-    const err = new Error("Missing collection name in execution plan");
-    err.status = 400;
-    throw err;
+function buildMongoFilter(filters = [], search = "", searchFields = []) {
+  const query = {};
+  for (const f of filters) {
+    const { field, op, value } = f;
+    if (op === "eq") query[field] = value;
+    else if (op === "ne") query[field] = { $ne: value };
+    else if (op === "gt") query[field] = { $gt: value };
+    else if (op === "gte") query[field] = { $gte: value };
+    else if (op === "lt") query[field] = { $lt: value };
+    else if (op === "lte") query[field] = { $lte: value };
+    else if (op === "in") query[field] = { $in: Array.isArray(value) ? value : [value] };
+    else if (op === "nin") query[field] = { $nin: Array.isArray(value) ? value : [value] };
+    else if (op === "contains") query[field] = { $regex: escapeRegex(value), $options: "i" };
+    else if (op === "startsWith") query[field] = { $regex: `^${escapeRegex(value)}`, $options: "i" };
+    else if (op === "endsWith") query[field] = { $regex: `${escapeRegex(value)}$`, $options: "i" };
   }
 
-  const db = await getDb(dbConfig);
-  const col = db.collection(op.collection);
-  const filter = normalizeFilter(op.filter);
+  if (search && searchFields.length > 0) {
+    const regex = new RegExp(escapeRegex(search), "i");
+    const orList = searchFields.map((sf) => ({ [sf]: regex }));
+    if (query.$or) {
+      query.$and = [{ $or: query.$or }, { $or: orList }];
+      delete query.$or;
+    } else {
+      query.$or = orList;
+    }
+  }
+  return query;
+}
 
-  if (op.action === "count") {
+export async function executeMongo(plan, dbConfig = {}) {
+  const db = await getMongoDb(dbConfig);
+  const col = db.collection(sanitizeIdentifier(plan.resource));
+  const filter = buildMongoFilter(plan.filters, plan.search, plan.searchFields);
+  const sort = { [plan.sortField || "createdAt"]: plan.sortDir === "asc" ? 1 : -1 };
+
+  if (plan.action === "count") {
     const total = await col.countDocuments(filter);
-    return { total, data: [{ total }] };
+    return { data: [], total };
   }
-  if (op.action === "get") {
-    const doc = await col.findOne(filter);
-    return { data: doc || null };
+  if (plan.action === "distinct") {
+    const values = await col.distinct(plan.sortField, filter);
+    return { data: values, total: values.length };
   }
-  if (op.action === "create") {
-    const res = await col.insertOne(
-      op.doc && typeof op.doc === "object" ? op.doc : {},
+  if (plan.action === "get") {
+    const doc = await col.findOne(plan.id ? { _id: plan.id } : filter);
+    return { data: doc, total: doc ? 1 : 0 };
+  }
+  if (plan.action === "create") {
+    const doc = { ...(plan.doc || {}), createdAt: new Date(), updatedAt: new Date() };
+    const res = await col.insertOne(doc);
+    return { data: { ...doc, _id: res.insertedId }, total: 1 };
+  }
+  if (plan.action === "insertMany") {
+    const res = await col.insertMany(plan.docs || []);
+    return { data: { insertedCount: res.insertedCount }, total: res.insertedCount };
+  }
+  if (plan.action === "update") {
+    const res = await col.findOneAndUpdate(
+      plan.id ? { _id: plan.id } : filter,
+      { $set: { ...(plan.doc || {}), updatedAt: new Date() } },
+      { returnDocument: "after" }
     );
-    return { data: { insertedId: res.insertedId } };
+    return { data: res, total: res ? 1 : 0 };
   }
-  if (op.action === "insertMany") {
-    const docs = Array.isArray(op.docs) ? op.docs : [];
-    if (!docs.length) return { data: { insertedCount: 0 } };
-    const res = await col.insertMany(docs);
-    return { data: { insertedCount: res.insertedCount } };
-  }
-  if (op.action === "update") {
-    const res = await col.updateMany(filter, {
-      $set: op.doc && typeof op.doc === "object" ? op.doc : {},
-    });
-    return {
-      data: {
-        matchedCount: res.matchedCount,
-        modifiedCount: res.modifiedCount,
-      },
-    };
-  }
-  if (op.action === "delete") {
-    const res = await col.deleteMany(filter);
-    return { data: { deletedCount: res.deletedCount } };
+  if (plan.action === "delete") {
+    const res = await col.findOneAndDelete(plan.id ? { _id: plan.id } : filter);
+    return { data: res, total: res ? 1 : 0 };
   }
 
-  const data = await col
-    .find(filter)
-    .sort(op.sort || { createdAt: -1 })
-    .skip(Math.max(0, Number(op.skip || 0)))
-    .limit(Math.max(1, Math.min(500, Number(op.limit || 25))))
-    .toArray();
-  return { data };
+  const [rows, total] = await Promise.all([
+    col.find(filter).sort(sort).skip(plan.skip).limit(plan.limit).toArray(),
+    col.countDocuments(filter),
+  ]);
+  return { data: rows, total };
+}
+
+export async function inspectMongoSchema(dbConfig = {}) {
+  const db = await getMongoDb(dbConfig);
+  const cols = await db.listCollections().toArray();
+  const schemas = {};
+
+  for (const c of cols) {
+    const sample = await db.collection(c.name).findOne({});
+    const fields = {};
+    if (sample) {
+      for (const [k, v] of Object.entries(sample)) {
+        if (k === "__v") continue;
+        let type = "string";
+        if (typeof v === "number") type = "decimal";
+        else if (typeof v === "boolean") type = "boolean";
+        else if (v instanceof Date) type = "date";
+        else if (Array.isArray(v)) type = "array";
+        else if (v && typeof v === "object") type = "json";
+        fields[k] = { type, primary: k === "_id", required: k === "_id", unique: k === "_id" };
+      }
+    }
+    schemas[c.name] = { fields };
+  }
+  return schemas;
+}
+
+export async function pingMongoHealth() {
+  return { activeClients: clientMap.size };
 }
 
 export async function closeAllMongoPools() {
-  for (const client of clientPool.values()) {
+  for (const client of clientMap.values()) {
     await client.close().catch(() => {});
   }
-  clientPool.clear();
+  clientMap.clear();
+  dbExistsCache.clear();
 }
